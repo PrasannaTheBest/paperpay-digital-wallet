@@ -1,4 +1,4 @@
-import { MOCK_TRANSACTIONS, MOCK_CATEGORIES } from '@/lib/mock-data/transactions';
+import { MOCK_TRANSACTIONS, MOCK_CATEGORIES, type Transaction } from '@/lib/mock-data/transactions';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api';
 const USE_MOCK = process.env.NEXT_PUBLIC_USE_MOCK === 'true';
@@ -20,7 +20,7 @@ export class ApiError extends Error {
   }
 }
 
-async function apiFetch<T>(
+async function apiFetch<T = any>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
@@ -112,7 +112,7 @@ export const api = {
       const data: any = await apiFetch(`/transactions?page=${page}&size=${size}`);
       // Handle paginated response
       const items = data.content || data;
-      return Array.isArray(items) ? items.map((tx: any) => ({
+      return Array.isArray(items) ? items.map((tx: any): Transaction => ({
         id: tx.refId || String(tx.id),
         merchant: tx.receiverName || tx.senderName || 'Transfer',
         amount: tx.amount,

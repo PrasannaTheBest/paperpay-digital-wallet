@@ -38,7 +38,7 @@ export default function AddMoneyPage() {
 
       <PaperCard variant="sketch" className="p-8 bg-paper-cream relative" shadow="xl">
         <div className="absolute -top-4 -left-4">
-          <TapeStrip color="yellow" rotate={-15} />
+          <TapeStrip className="rotate-[-15deg]" />
         </div>
 
         {success ? (

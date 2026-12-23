@@ -36,7 +36,7 @@ public class WalletService {
 
     @Transactional
     public WalletResponse addMoney(User user, AddMoneyRequest req) {
-        Wallet wallet = walletRepository.findByUser(user)
+        Wallet wallet = walletRepository.findByUserLocked(user)
                 .orElseThrow(() -> new IllegalArgumentException("Wallet not found"));
 
         wallet.setBalance(wallet.getBalance().add(req.getAmount()));
@@ -60,7 +60,7 @@ public class WalletService {
 
     @Transactional
     public WalletResponse withdraw(User user, AddMoneyRequest req) {
-        Wallet wallet = walletRepository.findByUser(user)
+        Wallet wallet = walletRepository.findByUserLocked(user)
                 .orElseThrow(() -> new IllegalArgumentException("Wallet not found"));
 
         if (wallet.getBalance().compareTo(req.getAmount()) < 0) {

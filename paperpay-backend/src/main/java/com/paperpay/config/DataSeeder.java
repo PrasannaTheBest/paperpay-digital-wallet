@@ -19,6 +19,9 @@ public class DataSeeder implements CommandLineRunner {
     private final BudgetRepository budgetRepository;
     private final PasswordEncoder passwordEncoder;
 
+    @org.springframework.beans.factory.annotation.Value("${paperpay.admin.password}")
+    private String adminPassword;
+
     @Override
     public void run(String... args) {
         seedAdmin();
@@ -36,7 +39,7 @@ public class DataSeeder implements CommandLineRunner {
                 .fullName("PaperPay Admin")
                 .email(adminEmail)
                 .phone("9000000000")
-                .password(passwordEncoder.encode("Admin@1234"))
+                .password(passwordEncoder.encode(adminPassword))
                 .role(User.Role.ADMIN)
                 .build();
         admin = userRepository.save(admin);
@@ -68,6 +71,6 @@ public class DataSeeder implements CommandLineRunner {
             budgetRepository.save(budget);
         }
 
-        log.info("[SEED] Admin seeded: {} / Admin@1234", adminEmail);
+        log.info("[SEED] Admin seeded: {}", adminEmail);
     }
 }

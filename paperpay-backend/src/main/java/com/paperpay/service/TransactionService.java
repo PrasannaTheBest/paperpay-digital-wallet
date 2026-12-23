@@ -8,6 +8,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
 import java.util.stream.Collectors;
@@ -23,14 +25,6 @@ public class TransactionService {
 
     @Transactional
     public TransactionResponse send(User sender, SendMoneyRequest req) {
-        // Validate sender wallet with pessimistic locking to prevent race conditions
-        Wallet senderWallet = walletRepository.findByUserLocked(sender)
-                .orElseThrow(() -> new IllegalArgumentException("Sender wallet not found"));
-
-        if (senderWallet.getBalance().compareTo(req.getAmount()) < 0) {
-            throw new IllegalArgumentException("Insufficient balance. Available: ₹" + senderWallet.getBalance() + ", Required: ₹" + req.getAmount());
-        }
-
         // Resolve receiver via UPI ID
         UpiAccount receiverUpi = upiAccountRepository.findByUpiId(req.getToUpiId())
                 .orElseThrow(() -> new IllegalArgumentException(
@@ -47,7 +41,18 @@ public class TransactionService {
             throw new IllegalArgumentException("Recipient account is inactive");
         }
 
-        // Create transaction first with PENDING status
+        // Lock both wallets in a fixed order (lowest user id first). If each payment locked its own
+        // sender first, A->B and B->A at the same moment would wait for each other forever.
+        boolean senderFirst = sender.getId() < receiver.getId();
+        Wallet first = lockWallet(senderFirst ? sender : receiver);
+        Wallet second = lockWallet(senderFirst ? receiver : sender);
+        Wallet senderWallet = senderFirst ? first : second;
+        Wallet receiverWallet = senderFirst ? second : first;
+
+        if (senderWallet.getBalance().compareTo(req.getAmount()) < 0) {
+            throw new IllegalArgumentException("Insufficient balance. Available: ₹" + senderWallet.getBalance() + ", Required: ₹" + req.getAmount());
+        }
+
         Transaction.PaymentMethod method;
         try {
             method = Transaction.PaymentMethod.valueOf(req.getMethod().toUpperCase());
@@ -63,36 +68,29 @@ public class TransactionService {
                 .type(Transaction.TransactionType.TRANSFER)
                 .category("Transfer")
                 .method(method)
-                .status(Transaction.TransactionStatus.PENDING)
+                .status(Transaction.TransactionStatus.COMPLETED)
                 .note(req.getNote())
                 .build();
-        tx = transactionRepository.save(tx);
+        senderWallet.setBalance(senderWallet.getBalance().subtract(req.getAmount()));
+        receiverWallet.setBalance(receiverWallet.getBalance().add(req.getAmount()));
+        walletRepository.save(senderWallet);
+        walletRepository.save(receiverWallet);
+        Transaction saved = transactionRepository.save(tx);
 
-        try {
-            // Debit sender
-            senderWallet.setBalance(senderWallet.getBalance().subtract(req.getAmount()));
-            walletRepository.save(senderWallet);
+        // The fraud check runs on another thread, so it must wait until this payment is committed.
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                fraudDetectionService.checkTransaction(sender, saved);
+            }
+        });
 
-            // Credit receiver
-            Wallet receiverWallet = walletRepository.findByUserLocked(receiver)
-                    .orElseThrow(() -> new IllegalArgumentException("Receiver wallet not found"));
-            receiverWallet.setBalance(receiverWallet.getBalance().add(req.getAmount()));
-            walletRepository.save(receiverWallet);
+        return TransactionResponse.from(saved);
+    }
 
-            // Mark transaction as completed
-            tx.setStatus(Transaction.TransactionStatus.COMPLETED);
-            transactionRepository.save(tx);
-        } catch (Exception e) {
-            // Mark transaction as failed
-            tx.setStatus(Transaction.TransactionStatus.FAILED);
-            transactionRepository.save(tx);
-            throw e;
-        }
-
-        // Async fraud check
-        fraudDetectionService.checkTransaction(sender, tx);
-
-        return TransactionResponse.from(tx);
+    private Wallet lockWallet(User user) {
+        return walletRepository.findByUserLocked(user)
+                .orElseThrow(() -> new IllegalArgumentException("Wallet not found"));
     }
 
     public Page<TransactionResponse> getTransactions(User user, int page, int size) {

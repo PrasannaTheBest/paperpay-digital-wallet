@@ -20,9 +20,16 @@ public class JwtTokenProvider {
     @Value("${paperpay.jwt.expiration}")
     private long jwtExpirationMs;
 
-    private SecretKey getSigningKey() {
-        byte[] keyBytes = Decoders.BASE64.decode(jwtSecret);
-        return Keys.hmacShaKeyFor(keyBytes);
+    private SecretKey signingKey;
+
+    /** Uses JWT_SECRET when it is set. Otherwise makes a new key, so nobody can sign tokens with a published one. */
+    private synchronized SecretKey getSigningKey() {
+        if (signingKey == null) {
+            signingKey = jwtSecret.isBlank()
+                    ? Jwts.SIG.HS256.key().build()
+                    : Keys.hmacShaKeyFor(Decoders.BASE64.decode(jwtSecret));
+        }
+        return signingKey;
     }
 
     public String generateToken(Authentication authentication) {

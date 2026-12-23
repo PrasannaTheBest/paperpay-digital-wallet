@@ -139,7 +139,7 @@ export default function FraudCenterPage() {
                           <AlertTriangle className="w-4 h-4 mr-2" /> Why was this flagged?
                         </p>
                         <ul className="list-disc pl-5 font-body space-y-1 text-ink-dark">
-                          {alert.reasons.map((r, idx) => <li key={idx}>{r}</li>)}
+                          {alert.reasons.map((r: string, idx: number) => <li key={idx}>{r}</li>)}
                         </ul>
                       </div>
 
